@@ -42,6 +42,9 @@ export interface PokemonSheet {
 export const actions = {
   equip: (accId: string, kind: "ball" | "potion", id: number) =>
     call<EquipResult>("POST", `/api/accounts/${numId(accId)}/equip`, { kind, id }),
+  /** Fila de bolas na ordem de uso (ex.: [5, 4] = Beast Ball e, quando acabar, Ultra Ball). */
+  equipBalls: (accId: string, ids: number[]) =>
+    call<EquipResult>("POST", `/api/accounts/${numId(accId)}/equip`, { kind: "ball", ids }),
   selectHunt: (accId: string, slug: string) => call<HuntResult>("POST", `/api/accounts/${numId(accId)}/hunt`, { slug }),
   selectOutlandTier: (accId: string, tier: number) =>
     call<{ ok: boolean; confirmed: boolean; tier: number }>("POST", `/api/accounts/${numId(accId)}/outland-tier`, { tier }),

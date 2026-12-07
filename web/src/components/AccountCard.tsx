@@ -233,6 +233,7 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
           accId={id}
           options={options[picker.kind]}
           selectedId={(picker.kind === "ball" ? ball : potion)?.id}
+          selectedIds={picker.kind === "ball" ? acc.equipped?.ballQueue : undefined}
           anchor={picker.anchor}
           onClose={() => setPicker(null)}
         />

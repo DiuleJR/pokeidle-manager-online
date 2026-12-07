@@ -456,10 +456,18 @@ function installMockApi(accs: AccountSnapshot[]) {
     let m = path.match(/^\/api\/accounts\/(\d+)\/equip$/);
     if (m && init?.method === "POST") {
       await wait();
-      const { kind, id } = JSON.parse(String(init.body)) as { kind: "ball" | "potion"; id: number };
+      const { kind, id, ids } = JSON.parse(String(init.body)) as { kind: "ball" | "potion"; id?: number; ids?: number[] };
       const a = accs[Number(m[1]) - 1];
+      if (kind === "ball" && ids?.length) {
+        const balls = a.equipped!.options!.ball;
+        const first = balls.find((o) => o.id === ids.find((i) => (balls.find((b) => b.id === i)?.qty ?? 0) > 0)) ?? balls.find((o) => o.id === ids[0])!;
+        a.equipped!.ball = { ...first };
+        a.equipped!.ballQueue = ids;
+        return json({ ok: true, stock: first.qty, willBuy: false, restockEnabled: true, buyable: true });
+      }
       const opt = a.equipped!.options![kind].find((o) => o.id === id)!;
       a.equipped![kind] = { ...opt };
+      if (kind === "ball") a.equipped!.ballQueue = [id!];
       return json({ ok: true, stock: opt.qty, willBuy: opt.qty < 100, restockEnabled: true, buyable: id !== 5 });
     }
     m = path.match(/^\/api\/accounts\/(\d+)\/hunt\/queue$/);
