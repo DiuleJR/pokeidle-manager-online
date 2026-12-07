@@ -120,6 +120,33 @@ def test_equip_beast_ball_is_not_buyable(env):
     assert r["ok"] and r["buyable"] is False and r["willBuy"] is False
 
 
+def test_equip_ball_queue_beast_then_ultra(env):
+    c, conn, acc_id, store = env
+    conn.estado["balls"]["5"] = 300
+    conn.estado["balls"]["4"] = 0
+    r = c.post(f"/api/accounts/{acc_id}/equip", json={"kind": "ball", "ids": [5, 4]}, headers=H).json()
+    auto = [m for m in conn.hunt._ws.sent if m["t"] == "auto.set"][0]
+    assert auto["ballIds"] == [5, 4]
+    # Beast ainda tem estoque: a Ultra só é reposta depois que ela acabar
+    assert r["ok"] and r["willBuy"] is False
+    assert not [m for m in conn.hunt._ws.sent if m["t"] == "shop.buy"]
+    assert conn.acc.ball_id is None and store.get_account(acc_id)["options"]["ball_id"] is None
+
+
+def test_queue_restock_ids():
+    from shop import queue_restock_ids
+    assert queue_restock_ids({"5": 10}, [5, 4]) == []          # Beast em estoque: espera
+    assert queue_restock_ids({"5": 0}, [5, 4]) == [4]          # Beast acabou: repõe a Ultra
+    assert queue_restock_ids({}, [4, 3]) == [4]                # primeira comprável
+    assert queue_restock_ids({"5": 0}, [5]) == []              # só Beast: nada a comprar
+
+
+def test_equip_ball_queue_rejects_invalid(env):
+    c, _, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/equip", json={"kind": "ball", "ids": [5, 99]}, headers=H).status_code == 400
+    assert c.post(f"/api/accounts/{acc_id}/equip", json={"kind": "ball"}, headers=H).status_code == 400
+
+
 def test_equip_rejects_invalid_item(env):
     c, _, acc_id, _ = env
     assert c.post(f"/api/accounts/{acc_id}/equip", json={"kind": "ball", "id": 99}, headers=H).status_code == 400
