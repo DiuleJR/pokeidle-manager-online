@@ -187,13 +187,26 @@ def potion_ids_resolver(estado: dict, get_active_pokemon, potion_id):
     return resolve
 
 
+def queue_restock_ids(balls: dict, queue) -> list[int]:
+    """Qual bola da FILA repor (ex.: [5, 4] = Beast e depois Ultra).
+
+    Percorre a fila na ordem: enquanto uma bola NÃO comprável (Beast) ainda tem estoque, não repõe nada
+    — a seguinte só entra quando a anterior acabar. Na primeira bola comprável, devolve só ela."""
+    for i in queue:
+        if i in BUYABLE_BALL_IDS:
+            return [i]
+        if int((balls or {}).get(str(i), 0) or 0) > 0:
+            return []
+    return []
+
+
 def ball_ids_resolver(estado: dict, ball_priority, ball_id):
     def resolve() -> list[int]:
         bid = _live(ball_id)
         if bid is not None:
             return [bid]
-        ids = [i for i in (estado.get("automation") or {}).get("ballIds", []) if i in BUYABLE_BALL_IDS]
-        if ids:
-            return ids
+        queue = list((estado.get("automation") or {}).get("ballIds", []))
+        if queue:
+            return queue_restock_ids(estado.get("balls") or {}, queue)
         return [i for i in ball_priority if i in BUYABLE_BALL_IDS][:1]
     return resolve

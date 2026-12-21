@@ -149,7 +149,13 @@ def equipped_rows(c: "AccountConnection") -> dict:
         potion = {"id": potion_id, "name": nos.get("name") or item_name(potion_id),
                   "qty": int((est.get("items") or {}).get(str(potion_id), 0) or 0), "icon": _abs(icon)}
 
-    ball_id = c.acc.ball_id or next(iter(auto.get("ballIds", [])), None) or next(iter(c.acc.ball_priority), None)
+    # Fila de bolas: a do jogo (automation.ballIds); a escolha fixa guardada só vale se a fila vier vazia.
+    queue = [i for i in auto.get("ballIds", []) if i in BALL_ICONS] or ([c.acc.ball_id] if c.acc.ball_id else [])
+    if not queue and c.acc.ball_priority:
+        queue = [next(iter(c.acc.ball_priority))]
+    in_stock = lambda i: int((est.get("balls") or {}).get(str(i), 0) or 0) > 0  # noqa: E731
+    # A bola "em uso" é a primeira da fila com estoque (se todas acabaram, a primeira).
+    ball_id = next((i for i in queue if in_stock(i)), queue[0] if queue else None)
     ball = None
     if ball_id is not None:
         ball = {"id": ball_id, "name": ball_name(ball_id),
@@ -165,7 +171,7 @@ def equipped_rows(c: "AccountConnection") -> dict:
         "ball": [{"id": i, "name": ball_name(i), "qty": int((est.get("balls") or {}).get(str(i), 0) or 0),
                   "icon": _abs(BALL_ICONS.get(i))} for i in sorted(BALL_ICONS)],
     }
-    return {"potion": potion, "ball": ball, "options": options}
+    return {"potion": potion, "ball": ball, "ballQueue": queue, "options": options}
 
 
 def _pending_hunt(c: "AccountConnection") -> dict | None:

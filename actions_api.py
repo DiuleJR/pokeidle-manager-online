@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from auth import Auth
 from connection import AccountConnection
 from game_data import BALL_NAMES
-from shop import BUYABLE_BALL_IDS, KNOWN_POTION_IDS
+from shop import BUYABLE_BALL_IDS, KNOWN_POTION_IDS, queue_restock_ids
 from store import Store
 
 if TYPE_CHECKING:
@@ -39,7 +39,8 @@ class OutlandTierIn(BaseModel):
 
 class EquipIn(BaseModel):
     kind: Literal["ball", "potion"]
-    id: int
+    id: int | None = None
+    ids: list[int] | None = None   # só bolas: fila ordenada (ex.: [5, 4] = Beast e depois Ultra)
 
 
 def hunt_catalog(conn: AccountConnection) -> list[dict]:
@@ -305,18 +306,33 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
         if not conn.can_send:
             return JSONResponse({"error": "A conta está offline."}, status_code=409)
         is_ball = body.kind == "ball"
-        if (is_ball and body.id not in BALL_NAMES) or (not is_ball and body.id not in KNOWN_POTION_IDS):
+        # Bolas aceitam uma FILA ordenada (`ids`): usa a primeira com estoque e passa para a próxima quando acaba.
+        queue = list(dict.fromkeys(body.ids)) if (is_ball and body.ids) else None
+        if queue is None and body.id is None:
+            return JSONResponse({"error": "Informe o item."}, status_code=400)
+        ids = queue or [body.id]
+        if (is_ball and any(i not in BALL_NAMES for i in ids)) or (not is_ball and body.id not in KNOWN_POTION_IDS):
             return JSONResponse({"error": "Item inválido."}, status_code=400)
-        await conn.set_automation({"ballIds": [body.id]} if is_ball else {"potionIds": [body.id]})
-        # A escolha vira o alvo da reposição automática (e sobrevive a reinícios).
+        if len(ids) > len(BALL_NAMES):
+            return JSONResponse({"error": "Fila grande demais."}, status_code=400)
+        await conn.set_automation({"ballIds": ids} if is_ball else {"potionIds": [body.id]})
+        # A escolha vira o alvo da reposição automática (e sobrevive a reinícios). Fila de 2+ bolas: sem alvo fixo
+        # (ball_id vazio) — a reposição segue a fila (ver shop.queue_restock_ids).
         field = "ball_id" if is_ball else "potion_id"
-        store.update_account(acc_id, {"options": {field: body.id}})
-        conn.acc = replace(conn.acc, **{field: body.id})
+        fixed = None if (is_ball and len(ids) > 1) else ids[0]
+        store.update_account(acc_id, {"options": {field: fixed}})
+        conn.acc = replace(conn.acc, **{field: fixed})
         bucket = "balls" if is_ball else "items"
-        stock = int((conn.estado.get(bucket) or {}).get(str(body.id), 0) or 0)
+        if is_ball and fixed is None:
+            targets = queue_restock_ids(conn.estado.get("balls") or {}, ids)
+            target = targets[0] if targets else ids[0]
+            buyable = bool(targets)
+        else:
+            target = ids[0]
+            buyable = (target in BUYABLE_BALL_IDS) if is_ball else True
+        stock = int((conn.estado.get(bucket) or {}).get(str(target), 0) or 0)
         threshold = conn.acc.ball_restock_threshold if is_ball else conn.acc.potion_restock_threshold
         enabled = conn.acc.auto_ball_restock if is_ball else conn.acc.auto_potion
-        buyable = (body.id in BUYABLE_BALL_IDS) if is_ball else True
         will_buy = enabled and buyable and stock < threshold
         if will_buy:
             await conn.restock_now("ball" if is_ball else "item")

@@ -85,6 +85,8 @@ export interface AccountSnapshot {
   equipped?: {
     potion: EquippedItem | null;
     ball: EquippedItem | null;
+    /** Fila de bolas (ids, na ordem de uso): joga a primeira com estoque e passa para a próxima quando acaba. */
+    ballQueue?: number[];
     /** Tudo que dá para equipar (com o estoque da conta): alimenta o seletor do card. */
     options?: { potion: EquippedItem[]; ball: EquippedItem[] };
   };
