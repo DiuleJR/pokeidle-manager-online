@@ -1,6 +1,6 @@
 import { AnimatePresence } from "framer-motion";
 import { Reveal } from "@/components/ui";
-import { Bell, ShoppingCart, SlidersHorizontal } from "lucide-react";
+import { Bell, MessageCircle, ShoppingCart, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Check2 } from "@/components/SettingsView";
 import { PokemonSelos } from "@/components/PokemonSelos";
@@ -9,6 +9,7 @@ import { type Listing, type Moeda, marketApi, secondsUntil } from "@/lib/market"
 import { fmtInt } from "@/lib/utils";
 import { sheetTrigger, useSheet } from "@/lib/sheet";
 import { BuyDialog } from "./BuyDialog";
+import { DmDialog } from "./DmDialog";
 import { RuleDialog } from "./RulesTab";
 import { CurrencyToggle, ErrorBox, Loading, Money, type MoedaSel, Pager, fmtCountdown, useAsync, useTick } from "./shared";
 
@@ -34,6 +35,7 @@ export function PokemonTab() {
   const [page, setPage] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
   const [buy, setBuy] = useState<Listing | null>(null);
+  const [dm, setDm] = useState<Listing | null>(null);
   const [alert, setAlert] = useState(false);
   const [fetchedAt, setFetchedAt] = useState(Date.now());
 
@@ -167,10 +169,16 @@ export function PokemonTab() {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
                     <Money v={l.preco} moeda={l.moeda} short className="text-[15px] font-bold" />
-                    <button className="btn !px-3" onClick={() => setBuy(l)} aria-label={`Comprar ${f.nome ?? "Pokémon"}`}>
-                      <ShoppingCart className="size-4" />
-                      <span className="hidden sm:inline">Comprar</span>
-                    </button>
+                    <div className="flex gap-1.5">
+                      <button className="btn !px-2.5" onClick={() => setDm(l)} aria-label={`Falar com ${l.vendedor}`} title="Falar com o vendedor">
+                        <MessageCircle className="size-4" />
+                        <span className="hidden sm:inline">DM</span>
+                      </button>
+                      <button className="btn !px-3" onClick={() => setBuy(l)} aria-label={`Comprar ${f.nome ?? "Pokémon"}`}>
+                        <ShoppingCart className="size-4" />
+                        <span className="hidden sm:inline">Comprar</span>
+                      </button>
+                    </div>
                   </div>
                 </Reveal>
               );
@@ -181,6 +189,7 @@ export function PokemonTab() {
       )}
 
       <AnimatePresence>
+        {dm && <DmDialog listingId={dm.id} seller={dm.vendedor} name={dm.ficha?.nome ?? "Pokémon"} onClose={() => setDm(null)} />}
         {buy && <BuyDialog listing={buy} name={buy.ficha?.nome ?? "Pokémon"} onClose={() => setBuy(null)} onDone={() => void res.reload()} />}
         {alert && (
           <RuleDialog

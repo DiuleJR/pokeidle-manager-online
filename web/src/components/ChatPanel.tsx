@@ -1,4 +1,4 @@
-import { ArrowDown, Coins, Globe, HelpCircle, Loader2, PictureInPicture2, Send, X } from "lucide-react";
+import { ArrowDown, Coins, Globe, Handshake, HelpCircle, Loader2, PictureInPicture2, Send, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   CHANNELS,
@@ -11,6 +11,7 @@ import {
   type ChannelId,
   type ChatMsg,
 } from "@/lib/chat";
+import { TradePanel } from "@/components/TradePanel";
 import { useSheet } from "@/lib/sheet";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 
@@ -19,6 +20,9 @@ const MAX_LEN = 200;
 const GAP_MS = 3000; // espelha a trava do servidor (uma mensagem por conta a cada 3 s)
 const KEY_ACCOUNT = "chat.account";
 const KEY_CHANNEL = "chat.channel";
+/** Além dos canais públicos, a aba das negociações privadas do Comércio (DMs de anúncios). */
+const TRADE_TAB = "negocios";
+type Tab = ChannelId | typeof TRADE_TAB;
 
 const ICONS: Record<ChannelId, typeof Globe> = { mundo: Globe, comercio: Coins, duvidas: HelpCircle };
 
@@ -105,14 +109,14 @@ const Row = memo(function Row({ m, mine }: { m: ChatMsg; mine: string[] }) {
       {m.kind === "ad" && <span aria-hidden>📢 </span>}
       {m.kind !== "rare" && (
         <>
-          {m.guild && (
-            <span className="cm-guild" style={m.guildColor ? ({ "--gt": m.guildColor } as CSSProperties) : undefined}>
-              {m.guild}
-            </span>
-          )}
-          <span className="cm-de">{m.de}</span>
-          {m.nivel != null && <span className="cm-nv"> [{m.nivel}]</span>}
-          <span>: </span>
+              {m.guild && (
+                <span className="cm-guild" style={m.guildColor ? ({ "--gt": m.guildColor } as CSSProperties) : undefined}>
+                  {m.guild}
+                </span>
+              )}
+              <span className="cm-de">{m.de}</span>
+              {m.nivel != null && <span className="cm-nv"> [{m.nivel}]</span>}
+              <span>: </span>
         </>
       )}
       <span className="cm-tx">
@@ -138,7 +142,14 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
   const chat = useChat();
   const ids = useAccountIds();
   const accounts = useAccountsMap();
-  const [canal, setCanal] = useState<ChannelId>(() => (CHANNELS.some((c) => c.id === read(KEY_CHANNEL)) ? (read(KEY_CHANNEL) as ChannelId) : "mundo"));
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = read(KEY_CHANNEL);
+    return saved === TRADE_TAB || CHANNELS.some((c) => c.id === saved) ? (saved as Tab) : "mundo";
+  });
+  const trading = tab === TRADE_TAB;
+  // Nas negociações não há canal: os hooks de rolagem seguem com o último canal público, sem uso.
+  const [lastCanal, setLastCanal] = useState<ChannelId>(() => (CHANNELS.some((c) => c.id === read(KEY_CHANNEL)) ? (read(KEY_CHANNEL) as ChannelId) : "mundo"));
+  const canal: ChannelId = trading ? lastCanal : (tab as ChannelId);
   const [chosen, setChosen] = useState<string | null>(() => read(KEY_ACCOUNT));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -163,9 +174,9 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
 
   // Enquanto o chat está à vista, o canal aberto não acumula "não lidas".
   useEffect(() => {
-    setWatching(active ? canal : null);
+    setWatching(active && !trading ? canal : null);
     return () => setWatching(null);
-  }, [active, canal]);
+  }, [active, canal, trading]);
 
   const list = chat.messages[canal];
   const mineLower = useMemo(() => chat.mine.map((n) => n.toLowerCase()), [chat.mine]);
@@ -210,8 +221,9 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
   }, [until]);
   const wait = Math.max(0, Math.ceil((until - now) / 1000));
 
-  const pick = (c: ChannelId) => {
-    setCanal(c);
+  const pick = (c: Tab) => {
+    setTab(c);
+    if (c !== TRADE_TAB) setLastCanal(c);
     write(KEY_CHANNEL, c);
   };
 
@@ -253,13 +265,14 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
           {CHANNELS.map((c) => {
             const Icon = ICONS[c.id];
             const u = total(c.id);
-            const on = canal === c.id;
+            const on = tab === c.id;
             return (
               <button
                 key={c.id}
                 role="tab"
                 aria-selected={on}
                 onClick={() => pick(c.id)}
+                title={c.label}
                 className={`relative flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-xs font-bold transition-colors ${
                   on ? "border-edge bg-[#3a2a12] text-poke-gold" : "border-line bg-tile text-mute hover:border-edge/60 hover:text-fg"
                 }`}
@@ -279,6 +292,23 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
               </button>
             );
           })}
+          <button
+            role="tab"
+            aria-selected={trading}
+            onClick={() => pick(TRADE_TAB)}
+            title="Negociações privadas do Comércio"
+            className={`relative flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-xs font-bold transition-colors ${
+              trading ? "border-edge bg-[#3a2a12] text-poke-gold" : "border-line bg-tile text-mute hover:border-edge/60 hover:text-fg"
+            }`}
+          >
+            <Handshake className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">Negócios</span>
+            {!trading && chat.tradeUnread > 0 && (
+              <span className="tnum absolute -right-1 -top-1.5 min-w-4 rounded-full bg-poke-red px-1 text-center text-[10px] font-extrabold leading-4 text-void" aria-label={`${chat.tradeUnread} mensagens novas nas negociações`}>
+                {chat.tradeUnread > 99 ? "99+" : chat.tradeUnread}
+              </span>
+            )}
+          </button>
         </div>
         {onPopout && (
           <button type="button" onClick={onPopout} className="btn !px-2" aria-label={popoutLabel ?? "Destacar o chat"} title={popoutLabel ?? "Destacar o chat"}>
@@ -301,6 +331,10 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
         </div>
       )}
 
+      {trading ? (
+        <TradePanel active={active} />
+      ) : (
+        <>
       <div className="relative min-h-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="cm-list selectable h-full overflow-y-auto overscroll-contain px-2.5 py-2" tabIndex={0} aria-label={`Mensagens do canal ${canal}`}>
           {list.length === 0 ? (
@@ -379,6 +413,8 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
           </span>
         </div>
       </form>
+        </>
+      )}
     </section>
   );
 }

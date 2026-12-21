@@ -12,6 +12,7 @@ import config
 from chat import ChatHub
 from pokemon_sheet_api import PublicFichas
 from pvp_ladder import LadderCache
+from trade import TradeHub
 from pvp_monthly import MonthlyCache
 from config import Settings, build_account_config
 from connection import AccountConnection
@@ -37,6 +38,7 @@ class AccountManager:
         self._codes = config.parse_close_codes()
         self.market = MarketService(self, store, notifier)
         self.chat = ChatHub()
+        self.trade = TradeHub(self.chat.publish)
         self.pvp_ladder = LadderCache()
         self.pvp_monthly = MonthlyCache()
         self.fichas = PublicFichas()
@@ -60,6 +62,10 @@ class AccountManager:
         self.store.set_token(acc_id, token)
         log.info("[acc%d] token renovado pelo servidor e salvo", acc_id)
 
+    async def _on_online(self, conn: AccountConnection) -> None:
+        await self.chat.on_online(conn)
+        await self.trade.on_online(conn)
+
     def _spawn(self, row: dict) -> None:
         acc = build_account_config(row)
         conn = AccountConnection(acc, self.settings(), self.notifier, self.daily)
@@ -69,7 +75,8 @@ class AccountManager:
         conn.on_pvp_table = self.pvp_ladder.handle_frame
         conn.on_pvp_month = self.pvp_monthly.handle_frame
         conn.on_ficha = self.fichas.handle_frame
-        conn.on_online = self.chat.on_online
+        conn.on_trade = self.trade.handle_frame
+        conn.on_online = self._on_online
         self._conns[acc.index] = conn
         self._tasks[acc.index] = asyncio.create_task(conn.run_forever(), name=f"acc{acc.index}")
 

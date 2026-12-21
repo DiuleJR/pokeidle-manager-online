@@ -193,6 +193,7 @@ class AccountConnection:
         self.on_auth_status = None        # callback(acc_id, status, detail): painel/banco
         self.on_token_renewed = None      # callback(acc_id, novo_token)
         self.on_chat = None               # callback(conn, frame): frames de chat (ChatHub)
+        self.on_trade = None              # callback(conn, frame): negociações privadas do Comércio (TradeHub)
         self.on_ficha = None              # callback(conn, frame): ficha pública de um Pokémon (chat.verPokemon)
         self.on_pvp_month = None          # callback(conn, frame): Top PVP mensal (pvpMensal)
         self.on_pvp_table = None          # callback(conn, frame): página da tabela do PVP (Top 1.000)
@@ -469,6 +470,8 @@ class AccountConnection:
                     self._on_pass(msg)
                 if self.on_chat and str(msg.get("t", "")).startswith("chat"):
                     self.on_chat(self, msg)
+                elif self.on_trade and msg.get("t") == "comercio":
+                    self.on_trade(self, msg)
                 self._track_shinies(msg)
                 self.hunt.handle_frame(msg)
                 self.balls.handle_frame(msg)

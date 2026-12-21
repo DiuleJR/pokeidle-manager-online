@@ -220,6 +220,9 @@ class ChatHub:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self._subs.discard(q)
 
+    def publish(self, event: dict) -> None:
+        self._publish(event)
+
     def _publish(self, event: dict) -> None:
         for q in list(self._subs):
             try:

@@ -1,6 +1,6 @@
 import { AnimatePresence } from "framer-motion";
 import { Reveal } from "@/components/ui";
-import { Bell, Crosshair, ShoppingCart, Star } from "lucide-react";
+import { Bell, Crosshair, MessageCircle, ShoppingCart, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Modal } from "@/components/SettingsView";
 import { ItemSprite } from "@/components/Sprites";
@@ -9,6 +9,7 @@ import { type Deal, type Listing, type MarketItem, type Moeda, dealLabel, market
 import { fmtInt, fmtShort } from "@/lib/utils";
 import { useItemLabel } from "@/lib/lang";
 import { BuyDialog } from "./BuyDialog";
+import { DmDialog } from "./DmDialog";
 import { RuleDialog } from "./RulesTab";
 import { CurrencyToggle, ErrorBox, LineChart, Loading, Money, type MoedaSel, fmtCountdown, useAsync, useTick } from "./shared";
 
@@ -48,6 +49,7 @@ function ItemDetail({ item, moeda: initial, account, onClose, onFav }: { item: M
   const L = useItemLabel();
   const [moeda, setMoeda] = useState<Moeda>(initial);
   const [buy, setBuy] = useState<Listing | null>(null);
+  const [dm, setDm] = useState<Listing | null>(null);
   const [rule, setRule] = useState<"alert" | "snipe" | null>(null);
   const [fetchedAt, setFetchedAt] = useState(Date.now());
   const ls = useAsync(async () => {
@@ -153,6 +155,10 @@ function ItemDetail({ item, moeda: initial, account, onClose, onFav }: { item: M
                     {wait > 0 ? <span className="tnum shrink-0 text-poke-gold">libera em {fmtCountdown(wait)}</span> : null}
                   </p>
                 </div>
+                <button className="btn shrink-0 !px-2.5" onClick={() => setDm(l)} aria-label={`Falar com ${l.vendedor}`} title="Falar com o vendedor">
+                  <MessageCircle className="size-4" />
+                  <span className="hidden sm:inline">DM</span>
+                </button>
                 <button
                   className="btn shrink-0 !px-3"
                   onClick={() => setBuy(l)}
@@ -170,6 +176,7 @@ function ItemDetail({ item, moeda: initial, account, onClose, onFav }: { item: M
       )}
 
       <AnimatePresence>
+        {dm && <DmDialog listingId={dm.id} seller={dm.vendedor} name={L(item.name, item.id)} onClose={() => setDm(null)} />}
         {buy && <BuyDialog listing={buy} name={L(item.name, item.id)} onClose={() => setBuy(null)} onDone={() => void ls.reload()} />}
         {rule && <RuleDialog kind={rule} preset={{ target: "item", item_id: item.id, name: item.name, moeda }} onClose={() => setRule(null)} onSaved={() => setRule(null)} />}
       </AnimatePresence>

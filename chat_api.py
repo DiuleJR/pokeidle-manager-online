@@ -2,7 +2,8 @@
 
     GET  /api/chat?canal=mundo     histórico do canal (até 200 mensagens)
     POST /api/chat/send            envia por uma conta: {account, canal, texto}
-    WS   /ws/chat                  tempo real: init, chat, history, del, notice
+    WS   /ws/chat                  tempo real: init, chat, history, del, notice, trade.*
+    POST /api/trade/{open,read,send,delete,start}   negociações privadas do Comércio (por conta)
     GET  /api/community            Discord: online e membros (lidos do convite, cache de 5 min)
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from chat import CHANNELS, MAX_LEN, MIN_LEVEL, SEND_GAP_S, ChatError
+from trade import MAX_LEN as TRADE_MAX_LEN
 
 if TYPE_CHECKING:
     from auth import Auth
@@ -26,6 +28,12 @@ DISCORD_INVITE = "pFVashEjtH"          # convite permanente do servidor
 DISCORD_URL = f"https://discord.gg/{DISCORD_INVITE}"
 COMMUNITY_TTL_S = 300
 PING_S = 25
+
+
+class TradeIn(BaseModel):
+    account: int
+    id: int
+    texto: str = Field(default="", max_length=2000)
 
 
 class ChatSendIn(BaseModel):
@@ -62,6 +70,37 @@ def register_chat_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
             return JSONResponse({"error": str(e), "code": "offline"}, status_code=409)
         return {"ok": True}
 
+    async def _trade(action: str, body: TradeIn, request: Request, tok: str | None):
+        if (denied := auth.guard(request, tok)):
+            return denied
+        conn = manager.get(body.account)
+        if conn is None:
+            return JSONResponse({"error": "Conta não encontrada ou desligada.", "code": "account"}, status_code=404)
+        trade = manager.trade
+        try:
+            if action == "start":
+                await trade.start(conn, body.id, body.texto)
+            elif action == "send":
+                await trade.send(conn, body.id, body.texto)
+            elif action == "open":
+                await trade.open(conn, body.id)
+            elif action == "read":
+                await trade.mark_read(conn, body.id)
+            else:
+                await trade.delete(conn, body.id)
+        except ChatError as e:
+            return JSONResponse({"error": e.text, "code": e.code, "wait": round(e.wait, 1)}, status_code=e.status)
+        except RuntimeError as e:
+            return JSONResponse({"error": str(e), "code": "offline"}, status_code=409)
+        return {"ok": True, "maxLen": TRADE_MAX_LEN}
+
+    for _action in ("open", "read", "send", "delete", "start"):
+        def _make(a: str):
+            async def route(body: TradeIn, request: Request, tok: str | None = Query(None, alias="token")):
+                return await _trade(a, body, request, tok)
+            return route
+        app.post(f"/api/trade/{_action}")(_make(_action))
+
     @app.websocket("/ws/chat")
     async def chat_ws(ws: WebSocket, tok: str | None = Query(None, alias="token")):
         from telemetry import _ws_origin_ok
@@ -72,7 +111,7 @@ def register_chat_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
         await ws.accept()
         q = hub.subscribe()
         try:
-            await ws.send_text(json.dumps({"type": "init", "messages": {c: hub.messages(c) for c in CHANNELS}}))
+            await ws.send_text(json.dumps({"type": "init", "messages": {c: hub.messages(c) for c in CHANNELS}, "trade": manager.trade.snapshot()}))
             while True:
                 try:
                     event = await asyncio.wait_for(q.get(), timeout=PING_S)

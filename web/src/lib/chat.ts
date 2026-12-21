@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { apiUrl, httpBase, panelKey } from "./api";
 import { call } from "./admin";
+import { handleTrade, tradeUnreadTotal } from "./trade";
 
 /**
  * Chat do jogo, fora do React (useSyncExternalStore), como a telemetria:
@@ -48,6 +49,8 @@ interface ChatState {
   notice: ChatNotice | null;
   /** Nicks das suas contas (para destacar menções). */
   mine: string[];
+  /** Mensagens não lidas das negociações privadas (aba Negócios). */
+  tradeUnread: number;
 }
 
 const MAX = 200;
@@ -60,6 +63,7 @@ let state: ChatState = {
   link: "connecting",
   notice: null,
   mine: [],
+  tradeUnread: 0,
 };
 const listeners = new Set<() => void>();
 const emit = (next: Partial<ChatState>) => {
@@ -100,7 +104,8 @@ let noticeKey = 0;
 function handle(ev: { type: string; [k: string]: unknown }) {
   if (ev.type === "init") {
     const all = ev.messages as Record<ChannelId, ChatMsg[]>;
-    emit({ messages: { mundo: all.mundo ?? [], comercio: all.comercio ?? [], duvidas: all.duvidas ?? [] } });
+    handleTrade({ type: "trade.init", trade: ev.trade });
+    emit({ messages: { mundo: all.mundo ?? [], comercio: all.comercio ?? [], duvidas: all.duvidas ?? [] }, tradeUnread: tradeUnreadTotal() });
   } else if (ev.type === "chat") {
     const m = ev.msg as ChatMsg;
     const list = state.messages[m.canal];
@@ -112,6 +117,10 @@ function handle(ev: { type: string; [k: string]: unknown }) {
   } else if (ev.type === "del") {
     const c = ev.canal as ChannelId;
     emit({ messages: { ...state.messages, [c]: state.messages[c].filter((x) => x.id !== ev.id) } });
+  } else if (ev.type.startsWith("trade.")) {
+    handleTrade(ev);
+    const n = tradeUnreadTotal();
+    if (n !== state.tradeUnread) emit({ tradeUnread: n });
   } else if (ev.type === "notice") {
     emit({ notice: { key: ++noticeKey, account: String(ev.account), code: String(ev.code), text: String(ev.text) } });
   }
@@ -177,7 +186,7 @@ export function useChat(): ChatState {
 
 export const totalUnread = (s: ChatState) => {
   const all = Object.values(s.unread);
-  return { n: all.reduce((a, u) => a + u.n, 0), mention: all.some((u) => u.mention) };
+  return { n: all.reduce((a, u) => a + u.n, 0) + s.tradeUnread, mention: all.some((u) => u.mention) };
 };
 
 // ------------------------------------------------------------ envio

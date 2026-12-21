@@ -131,6 +131,21 @@ const mockCalc = {
   combate: { mult: 3, potencia: 1, shiny: 3, lendario: null, poderRanking: 118, poderGinasio: 1, nivelGinasio: 20 },
 };
 
+// Negociações privadas de mentira: duas conversas da conta 1 (uma de cada papel).
+const tradeThreads: Record<number, { id: number; mine: boolean; texto: string; ts: number }[]> = {
+  1: [
+    { id: 1, mine: true, texto: "Oi! Ainda tem esse Gengar? Faço 1.300 gemas.", ts: Date.now() - 50 * 60_000 },
+    { id: 2, mine: false, texto: "Tenho sim, fecho em 1.450.", ts: Date.now() - 42 * 60_000 },
+  ],
+  2: [{ id: 3, mine: false, texto: "quanto no Rare Candy? vendo 20 de uma vez?", ts: Date.now() - 6 * 60_000 }],
+};
+const tradeConvs = [
+  { id: 1, anuncioId: 7, papel: "comprador", outro: { id: 900, nick: "JalyTorey", online: true }, oferta: { tipo: "pokemon", nome: "Gengar", nivel: 80, qtd: 1, preco: "1.500", moeda: "gemas", aberto: true, shiny: true }, ultima: { texto: tradeThreads[1][1].texto, minha: false, ts: tradeThreads[1][1].ts }, naoLidas: 0, ts: tradeThreads[1][1].ts },
+  { id: 2, anuncioId: 9999, papel: "vendedor", outro: { id: 901, nick: "Dubas", online: false }, oferta: { tipo: "item", nome: "Rare Candy", nivel: null, qtd: 20, preco: "100.000", moeda: "gold", aberto: true, shiny: false }, ultima: { texto: tradeThreads[2][0].texto, minha: false, ts: tradeThreads[2][0].ts }, naoLidas: 2, ts: tradeThreads[2][0].ts },
+];
+const mockTrade = () => ({ acc1: { convs: tradeConvs, unread: tradeConvs.reduce((n, c) => n + c.naoLidas, 0) } });
+const tradeList = () => ({ type: "trade.list", account: "acc1", convs: [...tradeConvs].sort((a, b) => b.ts - a.ts), unread: tradeConvs.reduce((n, c) => n + c.naoLidas, 0) });
+
 export function startMockChat(emit: (ev: ChatEvent) => void) {
   chatEmit = emit;
   const seed = {
@@ -151,7 +166,7 @@ export function startMockChat(emit: (ev: ChatEvent) => void) {
     comercio: [mockMsg("comercio", "Dubas", 2944, "vendo Sun Stone 69k cada, chama no privado", "msg", 5), mockMsg("comercio", "Ana", 1200, "compro Leaf Stone até 49k", "msg", 3)],
     duvidas: [mockMsg("duvidas", "Novato", 45, "como eu troco de hunt quando está em combate?", "msg", 7)],
   };
-  emit({ type: "init", messages: seed });
+  emit({ type: "init", messages: seed, trade: mockTrade() });
   const pool = ["alguém sabe quando abre a próxima raid?", "boa noite, treinadores", "vendi meu Dragonite por 30k", "esse mapa de Outland tá rendendo muito", "compro Revive em quantidade"];
   let n = 0;
   setInterval(() => emit({ type: "chat", msg: mockMsg("mundo", ["Pedro", "Marina", "Kaue"][n % 3], 500 + n * 13, pool[n++ % pool.length]) }), 9000);
@@ -404,6 +419,35 @@ function installMockApi(accs: AccountSnapshot[]) {
       return json({ ok: true, accounts: 4 });
     }
     if (path === "/api/community") return json({ url: "https://discord.gg/pFVashEjtH", name: "Pokeidle Manager", online: 8, members: 32 });
+    const tradeM = path.match(/^\/api\/trade\/(open|read|send|delete|start)$/);
+    if (tradeM && init?.method === "POST") {
+      await wait();
+      const b = JSON.parse(String(init.body)) as { id: number; texto?: string };
+      if (tradeM[1] === "start") return json({ ok: true });
+      const c = tradeConvs.find((x) => x.id === b.id);
+      if (!c) return json({ error: "Essa negociação não existe mais.", code: "conversa", wait: 0 }, 404);
+      if (tradeM[1] === "open") {
+        c.naoLidas = 0;
+        chatEmit?.({ type: "trade.thread", account: "acc1", id: c.id, msgs: tradeThreads[c.id] ?? [], bloqueio: null });
+        chatEmit?.(tradeList());
+      } else if (tradeM[1] === "read") {
+        c.naoLidas = 0;
+        chatEmit?.(tradeList());
+      } else if (tradeM[1] === "delete") {
+        tradeConvs.splice(tradeConvs.indexOf(c), 1);
+        chatEmit?.(tradeList());
+      } else {
+        if (Date.now() - lastSendAt < 5000) return json({ error: "Calma: aguarde 5 s para enviar de novo.", code: "rate", wait: 5 }, 429);
+        lastSendAt = Date.now();
+        const m = { id: ++chatSeq, mine: true, texto: b.texto ?? "", ts: Date.now() };
+        (tradeThreads[c.id] ??= []).push(m);
+        c.ultima = { texto: m.texto, minha: true, ts: m.ts };
+        c.ts = m.ts;
+        chatEmit?.({ type: "trade.msg", account: "acc1", id: c.id, msg: m });
+        chatEmit?.(tradeList());
+      }
+      return json({ ok: true });
+    }
     if (path === "/api/chat/send" && init?.method === "POST") {
       await wait();
       const b = JSON.parse(String(init.body)) as { account: number; canal: string; texto: string };
